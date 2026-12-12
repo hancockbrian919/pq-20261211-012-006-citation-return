@@ -6,15 +6,19 @@ export function place(ref) {
   return ref.book + '/' + ref.version + '/' + ref.page;
 }
 
-function target(activity, input, mode) {
+export function resolveEvidence(activity, input, mode) {
   const {book} = input;
   const version = integer(input.version, '版本', 1, 20);
   const page = integer(input.page, '页码', 1, 500);
   const ref = {book, version, page};
-  requireThat(belongs(activity, ref), 'foreign_source', '该页不属于当前研学点', 409);
+  requireThat(typeof book === 'string' && belongs(activity, ref), 'foreign_source', '该页不属于当前研学点', 409);
   const found = readingPage(book, version, page, mode);
   requireThat(found, 'not_available', '此阅览席不能阅读该页', 403);
   return {ref, found};
+}
+
+function target(activity, input, mode) {
+  return resolveEvidence(activity, input, mode);
 }
 
 export function mark(state, activity, input, time) {

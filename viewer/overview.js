@@ -23,7 +23,14 @@ export function overview(host, seat, state, handlers) {
   host.replaceChildren(element('ol', {class: 'stops'}, ...stops));
   const extras = element('div', {class: 'actions'},
     button('工作版回看', handlers.history, {class: 'secondary', 'data-history': true}));
-  if (!state.active) {
+  if (state.rework) {
+    const pending = state.rework.returns.filter(item => !item.adopted).length;
+    extras.append(button(state.rework.status === 'issued'
+      ? '复办记录与后继册'
+      : '复办补证' + (pending ? '（' + pending + ' 项待补）' : '（待重新认定）'),
+    handlers.rework, {class: 'secondary', 'data-rework': true}));
+  }
+  if (!state.active || state.issued) {
     extras.prepend(button(state.issued ? '查看完成册' : '生成完成册', handlers.packet, {'data-packet': true}));
   }
   host.append(extras);

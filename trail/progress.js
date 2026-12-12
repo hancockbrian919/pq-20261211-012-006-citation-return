@@ -1,6 +1,7 @@
 import {catalogPage} from '../collection/access.js';
 import {modes, order, stops} from './course.js';
 import {evidence, mark, record, remove} from '../portfolio/notes.js';
+import {pendingReturnsForStep, adoptNoteAfterRecord} from './rework.js';
 import {requireThat, own} from './requirements.js';
 
 export function enrollment(mode) {
@@ -47,11 +48,24 @@ function complete(state, activity, _, at) {
   const actual = evidence(step);
   requireThat(actual.sources.length >= activity.required, 'incomplete_evidence',
     '仍需要来自不同馆藏的引用', 409, {required: activity.required, sources: actual.sources.length});
-  step.done = {at, total: actual.entries, sources: actual.sources};
+  const pending = pendingReturnsForStep(state, activity.id);
+  requireThat(pending.length === 0, 'rework_evidence_required',
+    '该站有退回项尚未补交补证，不能保留旧结论重新认定', 409, {returns: pending});
+  const roundId = state.rework?.status === 'active' ? state.rework.id : null;
+  step.done = {at, total: actual.entries, sources: actual.sources, reworkRound: roundId};
   return {step: activity.id, unlocked: activeStop(state)};
 }
 
-const transitions = {mark, note: record, remove, complete};
+const transitions = {
+  mark,
+  note: (state, activity, input, at) => {
+    const result = record(state, activity, input, at);
+    adoptNoteAfterRecord(state, activity.id, result.citation, at);
+    return result;
+  },
+  remove,
+  complete,
+};
 
 export function takeAction(state, operation, input, at) {
   const activity = own(stops, input.step, '研学点');

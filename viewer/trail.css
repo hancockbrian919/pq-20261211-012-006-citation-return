@@ -63,8 +63,31 @@ textarea { min-height: 5rem; resize: vertical; }
 .notes li { border-top: 1px solid var(--line); padding-block: .75rem; }
 blockquote { margin: .3rem 0; padding-inline-start: .7rem; border-inline-start: 3px solid #aaa46d; }
 .error { margin-top: .4rem; }
+.rework-group { margin-top: 1rem; display: grid; gap: .6rem; }
+.rework-group h3 { font-size: 1.05rem; }
+.rework-card, .rework-station, .rework-issue, .trace-card, .return-form {
+  border: 1px solid var(--line); border-radius: .5rem; padding: .8rem; background: var(--paper);
+}
+.rework-card[data-return-status="supplemented"] { border-color: #9db8a8; }
+.rework-reason { color: #7a3b22; }
+.chip {
+  display: inline-block; font-size: .8rem; padding: .12rem .55rem; border-radius: 999px;
+  border: 1px solid var(--line); color: var(--muted); margin-top: .35rem;
+}
+.chip.open { color: #922211; border-color: #c9a094; background: #fbeee9; }
+.chip.ok { color: var(--ink); border-color: #9db8a8; background: #e8f1ea; }
+.rework-adopted { margin-top: .5rem; padding-top: .5rem; border-top: 1px dashed var(--line); }
+.rework-kept { margin: 0; padding-inline-start: 1.2rem; display: grid; gap: .3rem; }
+.supplement-form { margin-top: .7rem; }
+.supp-pages button { min-height: 2.4rem; padding-block: .4rem; font-size: .92rem; }
+.booklet-switch { margin-bottom: .5rem; }
+.trace { display: grid; gap: .6rem; margin-block: .8rem; }
+.trace-card blockquote { font-size: .95rem; }
+.return-form { display: grid; gap: .5rem; margin-top: .5rem; }
+.rework-note-actions { margin-top: .4rem; }
 @media (max-width: 680px) {
   .banner { padding-block: 1.4rem; }
   .stops, .workspace-grid { grid-template-columns: 1fr; }
   .leaf { grid-template-columns: minmax(0, 108px) minmax(0, 1fr); }
+  button, .download { min-height: 2.85rem; }
 }

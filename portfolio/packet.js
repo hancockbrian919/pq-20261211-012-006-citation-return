@@ -19,10 +19,21 @@ export function build(state, input, at) {
 
 export function outline(value) {
   const {id, caption, from, at, mode} = value;
-  return {id, caption, from, at, mode, stations: value.sections.map(section => ({
-    id: section.id, title: section.title, sources: section.sources,
-    notes: section.notes.length, finishedAt: section.finishedAt,
-  }))};
+  return {
+    id, caption, from, at, mode,
+    kind: value.kind ?? 'original', replaces: value.replaces ?? null,
+    round: value.round ?? null,
+    trace: Array.isArray(value.trace)
+      ? value.trace.map(item => ({
+        id: item.id, step: item.step, stepTitle: item.stepTitle, citation: item.citation,
+        reason: item.reason, original: item.original, adopted: item.adopted ?? null,
+      }))
+      : null,
+    stations: value.sections.map(section => ({
+      id: section.id, title: section.title, sources: section.sources,
+      notes: section.notes.length, finishedAt: section.finishedAt,
+    })),
+  };
 }
 
 export function section(value, id) {
@@ -35,6 +46,25 @@ export function downloadable(data) {
   const lines = [
     data.caption, data.id + ' · 工作版 ' + data.from, data.mode, '生成时间 ' + data.at,
   ];
+  if (data.kind === 'successor' && Array.isArray(data.trace)) {
+    lines.push('', '复办后继册：本册替换原完成册 ' + data.replaces +
+      '，下列退回、原因与新采用出处与原册可相互追溯。');
+    for (const item of data.trace) {
+      const original = item.original ?? {};
+      lines.push('', '退回 ' + item.id + ' · ' + item.stepTitle + ' · 被退回引文 ' + item.citation,
+        '退回原因：' + item.reason,
+        original.accession + ' · 第' + original.version + '版 第' + original.page +
+          '页 第' + original.paragraph + '段',
+        original.quote, '原笔记 · ' + original.explanation);
+      if (item.adopted) {
+        const adopted = item.adopted;
+        lines.push('新采用出处（' + (adopted.source === 'original' ? '原件页段' : '该站允许的替代来源') + '）：' +
+          adopted.accession + ' · 第' + adopted.version + '版 第' + adopted.page +
+          '页 第' + adopted.paragraph + '段',
+          adopted.quote, '补证笔记 · ' + adopted.explanation);
+      }
+    }
+  }
   for (const unit of data.sections) {
     lines.push('', unit.title, '完成时间 ' + unit.finishedAt);
     for (const entry of unit.notes) {

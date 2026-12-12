@@ -2,6 +2,7 @@ import {randomUUID} from 'node:crypto';
 import {DatabaseSync} from 'node:sqlite';
 import {build} from '../portfolio/packet.js';
 import {enrollment, takeAction} from '../trail/progress.js';
+import {buildSuccessor, openReturn, submitSupplement} from '../trail/rework.js';
 import {integer, requireThat} from '../trail/requirements.js';
 
 function stable(value) {
@@ -59,7 +60,13 @@ export function sessions(path, clock = () => new Date()) {
       requireThat(current.revision === revision, 'stale_revision', '研学进度已更新，请复查当前路线', 409,
         {revision: current.revision});
       const at = clock().toISOString();
-      const result = action === 'issue' ? build(current, input, at) : takeAction(current, action, input, at);
+      const result = action === 'issue' ? build(current, input, at)
+        : action === 'reissue' || action === 'resign' ? buildSuccessor(current, input, at)
+        : action === 'return' || action === 'sendback' || action === 'reject' || action === 'rework'
+          ? openReturn(current, input, at)
+        : action === 'supplement' || action === 'resupply' || action === 'resubmit'
+          ? submitSupplement(current, input, at)
+        : takeAction(current, action, input, at);
       const output = {revision: ++current.revision, at, ...result};
       add.run(id, current.revision, JSON.stringify(current));
       save.run(id, op, exact, JSON.stringify(output));

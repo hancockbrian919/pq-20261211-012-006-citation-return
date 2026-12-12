@@ -46,12 +46,28 @@ async function openStep(id) {
   }, signal);
 }
 
-async function openPacket() {
-  const selected = view('packet', null, packet);
+async function openPacket(booklet = null) {
+  const selected = view('packet', booklet, packet);
   const signal = selected.controller.signal;
   await guard(async () => {
     const module = await import('./packet-view.js');
-    if (!signal.aborted) await module.portfolio(packet, state, {signal, submit});
+    if (!signal.aborted) await module.portfolio(packet, state, {
+      signal, submit, openRework, openStep, openPacket, initialBooklet: booklet,
+    });
+  }, signal);
+}
+
+async function openRework(returnId = null) {
+  const selected = view('rework', returnId, workspace);
+  const signal = selected.controller.signal;
+  await guard(async () => {
+    const module = await import('./rework.js');
+    if (!signal.aborted) {
+      await module.rework(workspace, {
+        signal, submit, guard, initialReturn: returnId,
+        openStep: id => openStep(id), openPacket: id => openPacket(id),
+      });
+    }
   }, signal);
 }
 
@@ -115,8 +131,9 @@ function submit(operation, input) {
 
 const handlers = {
   open: openStep,
-  packet: openPacket,
+  packet: () => openPacket(),
   history: openHistory,
+  rework: () => openRework(),
   enrol: mode => guard(async () => {
     if (busy) return;
     busy = true;

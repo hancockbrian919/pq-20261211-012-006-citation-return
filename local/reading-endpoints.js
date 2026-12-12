@@ -6,6 +6,7 @@ import {requireThat} from '../trail/requirements.js';
 import {reading, activeStop, trailed} from '../trail/progress.js';
 import {modes} from '../trail/course.js';
 import {downloadable, outline, section} from '../portfolio/packet.js';
+import {reworkView, returnDetail, resolveBooklet} from '../trail/rework.js';
 
 function findPage(mode, book, version, number) {
   const raw = locator(book, Number(version), Number(number));
@@ -32,10 +33,38 @@ export function browse(request, response, url, state, send, json) {
     const options = Object.entries(modes).map(([id, name]) => ({id, name}));
     return json(response, 200, state
       ? {mode: state.mode, modeName: modes[state.mode], options, active: activeStop(state), revision: state.revision,
-         steps: trailed(state), issued: Boolean(state.portfolio)}
+         steps: trailed(state), issued: Boolean(state.portfolio),
+         successor: state.successor ?? null, rework: reworkView(state)}
       : {options, steps: [], mode: null});
   }
   requireThat(state, 'not_enrolled', '请先选择研学席', 401);
+  const reworkBoard = pathname === '/api/rework' || pathname === '/api/returns';
+  if (reworkBoard) {
+    const view = reworkView(state);
+    requireThat(view, 'no_rework', '当前路线没有退回复办项', 404);
+    return json(response, 200, view);
+  }
+  const oneReturn = pathname.match(/^\/api\/rework\/returns\/([\w-]+)$/u)
+    || pathname.match(/^\/api\/returns\/([\w-]+)$/u)
+    || pathname.match(/^\/api\/rework\/([\w-]+)$/u);
+  if (oneReturn) {
+    const detail = returnDetail(state, oneReturn[1]);
+    requireThat(detail, 'missing_return', '找不到这个退回项', 404);
+    return json(response, 200, detail);
+  }
+  const bookletFile = pathname.match(/^\/api\/booklet\/([\w-]+)\.txt$/u);
+  if (bookletFile) {
+    const booklet = resolveBooklet(state, bookletFile[1]);
+    requireThat(booklet, 'missing', '完成册不存在', 404);
+    return send(response, 200, 'text/plain; charset=utf-8', downloadable(booklet), {
+      'cache-control': 'no-store', 'content-disposition': 'attachment; filename="' + booklet.id + '.txt"',
+    });
+  }
+  const bookletList = pathname === '/api/booklets';
+  if (bookletList) {
+    const booklets = [state.portfolio, ...(state.successors ?? [])].filter(Boolean);
+    return json(response, 200, booklets.map(value => outline(value)));
+  }
   const step = pathname.match(/^\/api\/step\/([a-z]+)$/u);
   if (step) return json(response, 200, reading(state, step[1]));
   const volume = pathname.match(/^\/api\/catalog\/([a-z]+)\/(\d+)$/u);
@@ -53,12 +82,15 @@ export function browse(request, response, url, state, send, json) {
   const privatePacket = pathname.match(/^\/api\/portfolio(\/([a-z]+)|\.txt)?$/u);
   requireThat(privatePacket, 'missing', '查询入口不存在', 404);
   requireThat(state.portfolio, 'no_portfolio', '还未生成完成册', 404);
+  const requestedBooklet = url.searchParams.get('booklet');
+  const booklet = resolveBooklet(state, requestedBooklet);
+  requireThat(booklet, 'missing_booklet', '找不到指定的完成册', 404);
   if (privatePacket[1] === '.txt') {
-    return send(response, 200, 'text/plain; charset=utf-8', downloadable(state.portfolio), {
-      'cache-control': 'no-store', 'content-disposition': 'attachment; filename="P-001.txt"',
+    return send(response, 200, 'text/plain; charset=utf-8', downloadable(booklet), {
+      'cache-control': 'no-store', 'content-disposition': 'attachment; filename="' + booklet.id + '.txt"',
     });
   }
   return json(response, 200, privatePacket[2]
-    ? section(state.portfolio, privatePacket[2])
-    : outline(state.portfolio));
+    ? section(booklet, privatePacket[2])
+    : outline(booklet));
 }

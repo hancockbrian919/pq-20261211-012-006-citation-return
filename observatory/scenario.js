@@ -65,6 +65,143 @@ function normalizePacket(outline, sections) {
   };
 }
 
+async function reworkChapter(page, monitor, origin, originalArtifact) {
+  const result = {};
+  const reason = '该引文只记录午后交流场景，不足以支撑“侧重分享材料”的笔记判断，请按退回项补交可核对的补证。';
+
+  // Teacher: open the frozen original booklet's station two section and
+  // return the exact citation whose support is insufficient.
+  monitor.stage('teacher-return');
+  await tap(page, 'section', 'campus');
+  await tag(page, 'return-citation', 'campus/1/2/1').waitFor({state: 'visible'});
+  await tap(page, 'return-citation', 'campus/1/2/1');
+  await tag(page, 'return-reason').fill(reason);
+  const returned = await clickReceipt(page, tag(page, 'return-confirm'), 'return');
+  const returnId = returned.return;
+  assert.equal(returnId, 'RT-001');
+  result.returnId = returnId;
+  result.reason = reason;
+
+  // The packet view re-renders after the action; reopen the section to reach
+  // the one-tap entry from the original booklet to this return's supplement.
+  await tap(page, 'section', 'campus');
+  const entry = tag(page, 'rework-entry', returnId);
+  await entry.waitFor({state: 'visible'});
+
+  // Mobile split path under throttling: the tap loads only the rework entry
+  // chunk and the board; the frozen citation-at-return is readable immediately.
+  monitor.stage('rework-entry');
+  await entry.click();
+  await tag(page, 'rework-view').waitFor({state: 'visible'});
+  const quote = page.locator('[data-return-card="' + returnId + '"] [data-return-quote]');
+  await quote.waitFor();
+  assert.equal(await quote.textContent(), '同学在午后交流各自读过的材料。');
+  await tag(page, 'supp-page', 'docks/1/2').waitFor({state: 'visible'});
+  result.entryQuote = '同学在午后交流各自读过的材料。';
+
+  // Student: supplement with an allowed alternative source of station two
+  // (the docks reading-room page two, second paragraph).
+  monitor.stage('supplement');
+  await tag(page, 'supp-page', 'docks/1/2').click();
+  await page.waitForResponse(item =>
+    item.url().includes('/api/leaf/docks/1/2') && !item.url().endsWith('.png'));
+  await page.locator('[data-supp-paragraph]').selectOption('2');
+  await page.locator('[data-supp-explanation]').fill(
+    '用公共阅览室第2页第2段的讨论与归还规则，补全两馆对照的第二份出处。');
+  const supplement = await clickReceipt(page, tag(page, 'supplement-submit'), 'supplement');
+  assert.equal(supplement.citation, 'docks/1/2/2');
+  assert.equal(supplement.source, 'alternative');
+  result.adopted = {citation: supplement.citation, source: supplement.source};
+  await tag(page, 'return-status', 'supplemented').waitFor({state: 'visible'});
+
+  // The affected station commitment must be re-confirmed; the old conclusion
+  // cannot be kept because the returned citation was superseded.
+  monitor.stage('reconfirm');
+  await tag(page, 'reconfirm', 'campus').click();
+  await tag(page, 'complete').waitFor({state: 'visible'});
+  assert.equal(await tag(page, 'complete').isDisabled(), false);
+  await clickReceipt(page, tag(page, 'complete'), 'complete');
+  await page.waitForFunction(step =>
+    document.querySelector('[data-progress="' + step + '"]')?.textContent === '已完成', 'campus');
+
+  // Back on the rework board, every gate is green and the successor issues.
+  monitor.stage('reissue');
+  await tap(page, 'rework');
+  await tag(page, 'rework-view').waitFor({state: 'visible'});
+  const reissue = tag(page, 'reissue');
+  await reissue.waitFor({state: 'visible'});
+  assert.equal(await reissue.isDisabled(), false);
+  await tag(page, 'reissue-caption').fill('走读港城研学记录 · 复办后继册');
+  const issued = await clickReceipt(page, reissue, 'reissue');
+  assert.equal(issued.portfolio, 'P-002');
+  await tag(page, 'view-successor', 'P-002').waitFor({state: 'visible'});
+
+  // The successor view carries the traceability chain in the browser too.
+  await tag(page, 'view-successor', 'P-002').click();
+  const traceCard = tag(page, 'trace-return', returnId);
+  await traceCard.waitFor({state: 'visible'});
+  const traceText = await traceCard.textContent();
+  assert.ok(traceText.includes('同学在午后交流各自读过的材料。'));
+  assert.ok(traceText.includes('学生讨论使用靠窗桌，结束后归还材料。'));
+  result.uiTraceVisible = true;
+
+  // Independent API cross-check of scope, successor and frozen downloads.
+  const board = await page.request.get(origin + '/api/rework').then(response => response.json());
+  assert.equal(board.id, 'RW-001');
+  assert.equal(board.status, 'issued');
+  assert.equal(board.successor, 'P-002');
+  result.scope = {
+    affected: board.stations.filter(station => station.affected).map(station => station.id),
+    retained: board.scope.retained,
+  };
+  assert.deepEqual(result.scope.affected, ['campus']);
+  assert.deepEqual(result.scope.retained, ['opening', 'alumni']);
+  const returnedItem = board.returns[0];
+  assert.equal(returnedItem.original.citation, 'campus/1/2/1');
+  assert.equal(returnedItem.adopted.citation, 'docks/1/2/2');
+  assert.equal(returnedItem.adopted.source, 'alternative');
+  result.originalQuote = returnedItem.original.quote;
+  result.adoptedQuote = returnedItem.adopted.quote;
+
+  const outline2 = await page.request.get(origin + '/api/portfolio?booklet=P-002').then(response => response.json());
+  assert.equal(outline2.kind, 'successor');
+  assert.equal(outline2.id, 'P-002');
+  assert.equal(outline2.replaces, 'P-001');
+  const campus2 = await page.request.get(origin + '/api/portfolio/campus?booklet=P-002')
+    .then(response => response.json());
+  result.successor = {
+    id: outline2.id, replaces: outline2.replaces,
+    campusCitations: campus2.notes.map(note => note.citation),
+    trace: outline2.trace.map(item => ({
+      id: item.id, citation: item.citation,
+      adopted: item.adopted?.citation ?? null, source: item.adopted?.source ?? null,
+    })),
+  };
+  assert.deepEqual(result.successor.campusCitations,
+    ['campus/1/1/2', 'docks/1/2/1', 'docks/1/2/2']);
+
+  const originalResponse = await page.request.get(origin + '/api/portfolio.txt');
+  assert.equal(originalResponse.headers()['content-disposition'], 'attachment; filename="P-001.txt"');
+  const originalText = await originalResponse.text();
+  // The artifact downloaded before the return must be byte-identical to the
+  // original booklet served after the whole rework round.
+  assert.equal(originalText, originalArtifact);
+  assert.ok(originalText.includes('同学在午后交流各自读过的材料。'));
+  assert.ok(!originalText.includes('学生讨论使用靠窗桌'));
+  const successorResponse = await page.request.get(origin + '/api/booklet/P-002.txt');
+  assert.equal(successorResponse.status(), 200);
+  assert.equal(successorResponse.headers()['content-disposition'], 'attachment; filename="P-002.txt"');
+  const successorText = await successorResponse.text();
+  assert.ok(successorText.includes(reason));
+  assert.ok(successorText.includes('同学在午后交流各自读过的材料。'));
+  assert.ok(successorText.includes('学生讨论使用靠窗桌，结束后归还材料。'));
+  result.downloads = {
+    originalFilename: 'P-001.txt', successorFilename: 'P-002.txt',
+    originalFrozen: true, successorTraceable: true,
+  };
+  return result;
+}
+
 export async function trailScenario(page, monitor, origin) {
   const results = {};
   await page.goto(origin, {waitUntil: 'load'});
@@ -143,6 +280,7 @@ export async function trailScenario(page, monitor, origin) {
   assert.match(artifact, /在整理旧稿时保留未完成的推论/u);
   results.download = {name: download.suggestedFilename(), notes: sections.flatMap(unit => unit.notes).length};
   results.packet = normalizePacket(outline, sections);
+  results.rework = await reworkChapter(page, monitor, origin, artifact);
   const final = await monitor.capture();
   return {results, initial, final};
 }
